@@ -3,6 +3,9 @@
 //! ドラッグでカメラを回す、ホイールで寄る / 引く。クリックした方向に爆発を起こす。
 //! 何もしなければ、ときどき勝手に爆発する。
 
+#[path = "common/capture.rs"]
+mod capture;
+
 use egui::RichText;
 use sf_hud::space::{self, BlackHole, EXPLOSION_SECS, Projection};
 use sf_hud::{self as hud, AMBER, CYAN, TEXT_DIM};
@@ -40,7 +43,7 @@ impl Default for Space {
 
 impl eframe::App for Space {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let t = ctx.input(|i| i.time);
+        let t = capture::time(ctx);
         hud::paint_background(ctx, t);
 
         egui::SidePanel::right("controls").exact_width(240.0).resizable(false).show(ctx, |ui| {
@@ -87,7 +90,7 @@ impl eframe::App for Space {
             }
         });
 
-        dev_screenshot(ctx, t);
+        capture::after_frame(ctx, t);
         ctx.request_repaint();
     }
 }
@@ -100,30 +103,5 @@ impl Space {
         let r = 1.7 + (self.count % 3) as f32 * 0.35;
         self.booms.push(([r * a.cos(), 0.3 * (a * 1.7).sin(), r * a.sin()], t, self.count * 7919));
         self.next_auto = t + 3.5;
-    }
-}
-
-/// 画面確認用: SF_HUD_SHOT=<path.ppm> で、SF_HUD_SHOT_AFTER 秒（既定 4）後に画面を保存して終了する。
-fn dev_screenshot(ctx: &egui::Context, t: f64) {
-    let Ok(path) = std::env::var("SF_HUD_SHOT") else { return };
-    let delay: f64 = std::env::var("SF_HUD_SHOT_AFTER").ok().and_then(|s| s.parse().ok()).unwrap_or(4.0);
-    let id = egui::Id::new("shot");
-    if t > delay && !ctx.data_mut(|d| *d.get_temp_mut_or(id, false)) {
-        ctx.data_mut(|d| d.insert_temp(id, true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
-    }
-    let image = ctx.input(|i| {
-        i.events.iter().find_map(|e| match e {
-            egui::Event::Screenshot { image, .. } => Some(image.clone()),
-            _ => None,
-        })
-    });
-    if let Some(img) = image {
-        let mut out = format!("P6\n{} {}\n255\n", img.size[0], img.size[1]).into_bytes();
-        for p in &img.pixels {
-            out.extend_from_slice(&[p.r(), p.g(), p.b()]);
-        }
-        let _ = std::fs::write(&path, out);
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 }

@@ -1,5 +1,8 @@
 //! sf-hud の部品をひととおり並べて動かす見本。`cargo run -p sf-hud --example gallery`
 
+#[path = "common/capture.rs"]
+mod capture;
+
 use egui::{Pos2, Rect, RichText};
 use sf_hud::{self as hud, AMBER, CYAN, GREEN, MAGENTA, TEXT_DIM, fx, holo};
 
@@ -41,6 +44,8 @@ struct Gallery {
     radar: Pos2,
     holo: Pos2,
     button: Rect,
+    /// README の見本用: SF_HUD_DEMO=<演出名> で、起動直後にその演出を出す
+    demo: Option<String>,
 }
 
 impl Default for Gallery {
@@ -57,13 +62,15 @@ impl Default for Gallery {
             radar: Pos2::ZERO,
             holo: Pos2::ZERO,
             button: Rect::NOTHING,
+            demo: std::env::var("SF_HUD_DEMO").ok(),
         }
     }
 }
 
 impl eframe::App for Gallery {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let t = ctx.input(|i| i.time);
+        let t = capture::time(ctx);
+        self.play_demo(t);
         let scanning = self.scan_since.is_some_and(|s| t - s < 2.5);
         hud::paint_background(ctx, t);
         let margin = egui::Frame::new().inner_margin(12);
@@ -164,6 +171,31 @@ impl eframe::App for Gallery {
         self.fx.retain(|(k, s)| ((t - s) as f32) < k.duration());
         let list: Vec<(fx::Kind, f32)> = self.fx.iter().map(|(k, s)| (*k, (t - s) as f32)).collect();
         fx::draw_all(ctx, &list, t, &fx::Anchors { origin: self.radar, target: self.holo, texts: &self.texts });
+        capture::after_frame(ctx, t);
         ctx.request_repaint();
+    }
+}
+
+impl Gallery {
+    /// SF_HUD_DEMO で指定された演出を、画面の配置が決まったころ（0.5 秒）に一度だけ出す
+    fn play_demo(&mut self, t: f64) {
+        if t < 0.5 {
+            return;
+        }
+        let Some(name) = self.demo.take() else { return };
+        let kind = match name.as_str() {
+            "found" => fx::Kind::Found(self.units),
+            "not_found" => fx::Kind::NotFound,
+            "boom" => fx::Kind::Boom(self.holo),
+            "launch" => fx::Kind::Launch(self.button.center()),
+            "verified" => fx::Kind::Verified(self.button.expand(40.0)),
+            "failed" => fx::Kind::Failed(self.button.expand(40.0)),
+            "scan" => {
+                self.scan_since = Some(t);
+                return;
+            }
+            _ => return,
+        };
+        self.fx.push((kind, t));
     }
 }
