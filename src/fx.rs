@@ -15,6 +15,8 @@ const RED: Color32 = Color32::from_rgb(255, 40, 64);
 pub enum Kind {
     /// 見つかった（いくつ見つかったか）。origin から target へ光が走る
     Found(usize),
+    /// Found と同じ帯と文言（`texts.found*`）を出すが、origin からの輪と光は出さない（ただの告知）
+    Announce(usize),
     /// 見つからなかった
     NotFound,
     /// 対象がブラックホールに吸い込まれて爆発する（その位置）
@@ -31,7 +33,7 @@ pub enum Kind {
 impl Kind {
     pub fn duration(self) -> f32 {
         match self {
-            Kind::Found(_) => 1.9,
+            Kind::Found(_) | Kind::Announce(_) => 1.9,
             Kind::NotFound => 2.3,
             Kind::Boom(_) => 4.2,
             Kind::Launch(_) => 1.4,
@@ -157,7 +159,8 @@ fn boom_strength(age: f32) -> f32 {
 
 fn draw(ctx: &Context, kind: Kind, age: f32, t: f64, at: &Anchors) {
     match kind {
-        Kind::Found(n) => found(ctx, age, t, at, n),
+        Kind::Found(n) => found(ctx, age, t, at, n, true),
+        Kind::Announce(n) => found(ctx, age, t, at, n, false),
         Kind::NotFound => not_found(ctx, age, t, at),
         Kind::Boom(c) => boom(ctx, age, t, c),
         Kind::Launch(from) => launch(ctx, age, t, at, from),
@@ -311,7 +314,8 @@ fn verdict(ctx: &Context, age: f32, t: f64, at: &Anchors, area: Rect, ok: bool) 
     }
 }
 
-fn found(ctx: &Context, age: f32, t: f64, at: &Anchors, n: usize) {
+/// beam: origin から輪と光を出すか（false なら帯と文言だけの告知）
+fn found(ctx: &Context, age: f32, t: f64, at: &Anchors, n: usize, beam: bool) {
     let p = painter(ctx);
     let screen = ctx.content_rect();
     let tf = t as f32;
@@ -320,30 +324,33 @@ fn found(ctx: &Context, age: f32, t: f64, at: &Anchors, n: usize) {
 
     // 緑の閃光
     p.rect_filled(screen, 0.0, alpha(GREEN, 0.22 * (1.0 - age / 0.35).max(0.0)));
-    // レーダーから広がる輪
-    for k in 0..3 {
-        let kk = ((age - k as f32 * 0.12) / 0.9).clamp(0.0, 1.0);
-        if kk > 0.0 && kk < 1.0 {
-            p.circle_stroke(at.origin, ease(kk) * maxr * 0.7, Stroke::new(5.0 * (1.0 - kk), alpha(if k == 1 { CYAN } else { GREEN }, 1.0 - kk)));
+    if beam {
+        // レーダーから広がる輪
+        for k in 0..3 {
+            let kk = ((age - k as f32 * 0.12) / 0.9).clamp(0.0, 1.0);
+            if kk > 0.0 && kk < 1.0 {
+                p.circle_stroke(at.origin, ease(kk) * maxr * 0.7, Stroke::new(5.0 * (1.0 - kk), alpha(if k == 1 { CYAN } else { GREEN }, 1.0 - kk)));
+            }
+        }
+        // レーダーからホログラムへ伸びるレーザーと、流れる光の粒
+        let grow = ease(age / 0.3);
+        let end = at.origin + (at.target - at.origin) * grow;
+        for (w, a) in [(14.0_f32, 0.12_f32), (6.0, 0.3), (2.0, 1.0)] {
+            p.line_segment([at.origin, end], Stroke::new(w, alpha(if w > 3.0 { GREEN } else { Color32::WHITE }, a * out)));
+        }
+        for k in 0..14 {
+            let ph = (tf * 1.8 + k as f32 / 14.0).fract();
+            if ph <= grow {
+                let q = at.origin + (at.target - at.origin) * ph;
+                p.circle_filled(q, 3.0, alpha(Color32::WHITE, out));
+                p.circle_filled(q, 7.0, alpha(GREEN, 0.3 * out));
+            }
         }
     }
-    // レーダーからホログラムへ伸びるレーザーと、流れる光の粒
-    let grow = ease(age / 0.3);
-    let end = at.origin + (at.target - at.origin) * grow;
-    for (w, a) in [(14.0_f32, 0.12_f32), (6.0, 0.3), (2.0, 1.0)] {
-        p.line_segment([at.origin, end], Stroke::new(w, alpha(if w > 3.0 { GREEN } else { Color32::WHITE }, a * out)));
-    }
-    for k in 0..14 {
-        let ph = (tf * 1.8 + k as f32 / 14.0).fract();
-        if ph <= grow {
-            let q = at.origin + (at.target - at.origin) * ph;
-            p.circle_filled(q, 3.0, alpha(Color32::WHITE, out));
-            p.circle_filled(q, 7.0, alpha(GREEN, 0.3 * out));
-        }
-    }
-    // レーザーが届いた先の着弾
-    if age > 0.3 {
-        let k = ((age - 0.3) / 0.6).clamp(0.0, 1.0);
+    // レーザーが届いた先の着弾（告知のときは帯の中心で、すぐに弾ける）
+    let hit = if beam { 0.3 } else { 0.1 };
+    if age > hit {
+        let k = ((age - hit) / 0.6).clamp(0.0, 1.0);
         p.circle_filled(at.target, 40.0 * (1.0 - k), alpha(Color32::WHITE, 0.5 * (1.0 - k)));
         for j in 0..2 {
             let kk = (k * 1.2 - j as f32 * 0.2).clamp(0.0, 1.0);

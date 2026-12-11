@@ -100,6 +100,7 @@ impl eframe::App for Gallery {
                         }
                     };
                     fire(ui, "FOUND", fx::Kind::Found(self.units));
+                    fire(ui, "ANNOUNCE", fx::Kind::Announce(self.units));
                     fire(ui, "NOT FOUND", fx::Kind::NotFound);
                     fire(ui, "BOOM", fx::Kind::Boom(self.holo));
                     fire(ui, "LAUNCH", fx::Kind::Launch(self.button.center()));
@@ -185,6 +186,7 @@ impl Gallery {
         let Some(name) = self.demo.take() else { return };
         let kind = match name.as_str() {
             "found" => fx::Kind::Found(self.units),
+            "announce" => fx::Kind::Announce(self.units),
             "not_found" => fx::Kind::NotFound,
             "boom" => fx::Kind::Boom(self.holo),
             "launch" => fx::Kind::Launch(self.button.center()),
