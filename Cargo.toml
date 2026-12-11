@@ -1,0 +1,18 @@
+[package]
+name = "sf-hud"
+version = "0.1.0"
+edition = "2024"
+description = "egui 用の SF の HUD 風ウィジェットと全画面演出（依存は egui だけ）"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nishida-hiroki/sf-hud"
+readme = "README.md"
+keywords = ["egui", "hud", "sci-fi", "gui", "effects"]
+categories = ["gui"]
+# crates.io にはまだ出さない
+publish = false
+
+[dependencies]
+egui = "0.33"
+
+[dev-dependencies]
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
