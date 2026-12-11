@@ -430,14 +430,35 @@ pub fn explosion(p: &Painter, proj: &Projection, center: V3, size: f32, age: f32
             ray(p, c, ang, len, w, col, 0.22 * rays_k * flicker);
         }
     }
-    // 光条: 6 本の長いスパイク。最初の一瞬に一番長く、ちらつきながら縮む
+    // 光条: 長いスパイク。最初の一瞬に一番長く、ちらつきながら縮む。
+    // 均等な星形に見えないよう、本数・向き・長さ・太さ・縮む速さを 1 本ずつばらつかせる
     let spike_k = (1.0 - ease((age - 0.05) / 1.0)) * ease(age / 0.04);
     if spike_k > 0.0 {
-        let flick = 0.85 + 0.15 * hash((age * 40.0) as u32 + seed);
         let rot = hash(seed * 3) * TAU;
-        starburst(p, c, 6, rot, big * 2.6 * spike_k * flick, 40.0 + 30.0 * spike_k, ice, 0.9 * spike_k);
-        // 間に細めの 6 本
-        starburst(p, c, 6, rot + TAU / 12.0, big * 1.3 * spike_k * flick, 20.0, CYAN, 0.6 * spike_k);
+        let n = 5 + (hash(seed * 5) * 2.999) as u32; // 5〜7 本
+        let lead = (hash(seed * 11) * (n as f32 - 0.001)) as u32; // 特に長い 1 本
+        for i in 0..n {
+            let h = |k: u32| hash(seed.wrapping_mul(31).wrapping_add(i * 97 + k));
+            // 均等な位置から ±40% ずらす
+            let ang = rot + (i as f32 + (h(1) - 0.5) * 0.8) / n as f32 * TAU;
+            let reach = if i == lead { 1.0 } else { 0.35 + 0.5 * h(2) };
+            // 1 本ずつ縮む速さとちらつきを変える
+            let k = (1.0 - ease((age - 0.05) / (0.6 + 0.7 * h(3)))) * ease(age / 0.04);
+            let flick = 0.75 + 0.25 * hash(((age * 40.0) as u32 * 13 + i * 7).wrapping_add(seed));
+            let len = big * 2.6 * reach * k * flick;
+            let w = (25.0 + 50.0 * h(4)) * (0.6 + 0.4 * k);
+            ray(p, c, ang, len, w, ice, 0.9 * k);
+            ray(p, c, ang, len * 0.55, w * 0.4, Color32::WHITE, 0.9 * k);
+        }
+        // 細めのシアンの筋。太い光条とは関係なくばらまく
+        let m = 4 + (hash(seed * 17) * 3.999) as u32; // 4〜7 本
+        for i in 0..m {
+            let h = |k: u32| hash(seed.wrapping_mul(43).wrapping_add(i * 89 + k));
+            let ang = rot + h(1) * TAU;
+            let k = (1.0 - ease((age - 0.05) / (0.4 + 0.6 * h(2)))) * ease(age / 0.04);
+            let len = big * (0.5 + 1.0 * h(3)) * k;
+            ray(p, c, ang, len, 12.0 + 14.0 * h(4), CYAN, 0.6 * k);
+        }
     }
 
     // 中心の大きなにじみと芯（しばらく残る）
