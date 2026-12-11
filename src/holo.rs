@@ -6,6 +6,7 @@ use std::f32::consts::TAU;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::{AMBER, CYAN, CYAN_DIM, MAGENTA, TEXT, TEXT_DIM, alpha};
+pub use crate::space::{Projection, V3};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -95,9 +96,6 @@ impl Default for Texts {
     }
 }
 
-/// 3 次元の点（x: 右、y: 上、z: 手前）
-pub type V3 = [f32; 3];
-
 /// ホログラムに映す立体。線分の集まりで、だいたい幅 2・高さ 1 くらいの大きさで原点のまわりに作る。
 #[derive(Clone)]
 pub struct Wireframe {
@@ -150,34 +148,6 @@ impl Wireframe {
 impl Default for Wireframe {
     fn default() -> Self {
         Self::boxed(0.9, 0.4, 0.6)
-    }
-}
-
-/// 立体の座標を画面へ写す（[`Overlay`] で描き足すときに使う）
-pub struct Projection {
-    yaw: f32,
-    pitch: f32,
-    center: Pos2,
-    scale: f32,
-}
-
-impl Projection {
-    /// 回転後の座標（z が大きいほど手前）
-    fn rotate(&self, p: V3) -> V3 {
-        let (sy, cy) = self.yaw.sin_cos();
-        let (sp, cp) = self.pitch.sin_cos();
-        let x = p[0] * cy + p[2] * sy;
-        let z = -p[0] * sy + p[2] * cy;
-        let y = p[1] * cp - z * sp;
-        let z = p[1] * sp + z * cp;
-        [x, y, z]
-    }
-
-    /// 立体の座標 p を画面の位置へ。2 つ目は奥行き（大きいほど手前、だいたい -1.5..1.5）
-    pub fn project(&self, p: V3) -> (Pos2, f32) {
-        let r = self.rotate(p);
-        let k = 4.2 / (4.2 - r[2]);
-        (pos2(self.center.x + r[0] * k * self.scale, self.center.y - r[1] * k * self.scale), r[2])
     }
 }
 
@@ -305,12 +275,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
     };
     // 1 つずつ向きを少しずらす（同じ向きで並ぶと単調）
     let yaw = yaw + if solo { 0.0 } else { (hash(view.seed) - 0.5) * 0.8 };
-    let cam = Projection {
-        yaw,
-        pitch: 0.38 + 0.04 * (tf * 0.5).sin(),
-        center: model_center,
-        scale: rect.height().min(rect.width() * 0.5) * 0.36,
-    };
+    let cam = Projection::new(model_center, rect.height().min(rect.width() * 0.5) * 0.36, yaw, 0.38 + 0.04 * (tf * 0.5).sin());
 
     // 床の同心円と、広がるパルス（吸い込み中は降着円盤に置き換える）
     let floor = view.mode != Mode::Vanish;
@@ -389,7 +354,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
         }
         if view.mode == Mode::Vanish {
             // 線を細かく区切り、点ごとに穴へ落とす（内側の点が先に落ちるので、線が引き伸ばされて曲がる）
-            let reach = cam.scale * 1.6;
+            let reach = cam.scale() * 1.6;
             let seg = 8;
             let pts: Vec<(Pos2, f32)> = (0..=seg)
                 .map(|s| {
@@ -447,7 +412,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
         }
     }
     if view.mode == Mode::Vanish {
-        black_hole(&p, anchor, cam.scale, age, tf);
+        black_hole(&p, anchor, cam.scale(), age, tf);
     }
     if view.mode == Mode::Searching {
         // 灯台のように回るビーム
@@ -521,10 +486,10 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
         let flash = 1.0 - ((acq_age - 1.4) / 0.5).clamp(0.0, 1.0);
         if acq_age > 1.4 && flash > 0.0 {
             let c = model_center;
-            p.circle_filled(c, cam.scale * 1.4 * (1.0 - flash * 0.5), alpha(Color32::WHITE, 0.10 * flash));
+            p.circle_filled(c, cam.scale() * 1.4 * (1.0 - flash * 0.5), alpha(Color32::WHITE, 0.10 * flash));
             for i in 0..24 {
                 let a = i as f32 / 24.0 * TAU;
-                let r0 = cam.scale * (0.6 + (1.0 - flash) * 1.4);
+                let r0 = cam.scale() * (0.6 + (1.0 - flash) * 1.4);
                 let r1 = r0 + 14.0 * flash;
                 p.line_segment(
                     [c + vec2(a.cos(), a.sin()) * r0, c + vec2(a.cos(), a.sin()) * r1],
@@ -568,7 +533,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
             let cw = 7.2;
             for (j, ch) in text.chars().enumerate() {
                 let q0 = pos2(rect.left() + 14.0 + j as f32 * cw + cw * 0.5, y + 7.0);
-                let (q, s) = infall(q0, anchor, age, cam.scale * 1.6, 0.25);
+                let (q, s) = infall(q0, anchor, age, cam.scale() * 1.6, 0.25);
                 if s < 0.97 && ch != ' ' {
                     p.text(q, Align2::CENTER_CENTER, ch, font.clone(), alpha(TEXT.lerp_to_gamma(MAGENTA, s), 1.0 - s));
                 }
@@ -589,7 +554,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
             let glitch = if hash((tf * 6.0) as u32) > 0.85 { (hash((tf * 40.0) as u32) - 0.5) * 16.0 } else { 0.0 };
             for (dx, c) in [(-2.0, MAGENTA), (2.0, CYAN), (0.0, TEXT_DIM)] {
                 p.text(
-                    model_center + vec2(glitch + if glitch != 0.0 { dx } else { 0.0 }, cam.scale * 1.0),
+                    model_center + vec2(glitch + if glitch != 0.0 { dx } else { 0.0 }, cam.scale() * 1.0),
                     Align2::CENTER_CENTER,
                     &texts.offline,
                     FontId::monospace(16.0),
@@ -600,7 +565,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
         Mode::Searching => {
             let dots = ".".repeat(((tf * 3.0) as usize) % 4);
             p.text(
-                model_center + vec2(0.0, cam.scale * 1.0),
+                model_center + vec2(0.0, cam.scale() * 1.0),
                 Align2::CENTER_CENTER,
                 format!("{}{dots:<3}", texts.searching),
                 FontId::monospace(16.0),
@@ -609,7 +574,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
         }
         Mode::Lost => {
             // 赤い警告帯と、ずれて重なる SIGNAL LOST
-            let y = model_center.y + cam.scale * 0.95;
+            let y = model_center.y + cam.scale() * 0.95;
             let band = Rect::from_center_size(pos2(model_center.x, y), vec2(rect.width() * 0.5, 34.0));
             let on = (tf * 3.0).fract() < 0.65;
             p.rect_filled(band, 0.0, alpha(MAGENTA, if on { 0.18 } else { 0.06 }));
@@ -641,7 +606,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
             let a = ease((age - 3.4) / 0.4);
             if a > 0.0 {
                 p.text(
-                    anchor + vec2(0.0, cam.scale * 0.95),
+                    anchor + vec2(0.0, cam.scale() * 0.95),
                     Align2::CENTER_CENTER,
                     &texts.vanished,
                     FontId::monospace(18.0),
@@ -652,7 +617,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
         Mode::Standby => {
             if (tf * 2.0).fract() < 0.6 {
                 p.text(
-                    model_center + vec2(0.0, cam.scale * 1.0),
+                    model_center + vec2(0.0, cam.scale() * 1.0),
                     Align2::CENTER_CENTER,
                     &texts.standby,
                     FontId::monospace(16.0),
@@ -663,7 +628,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
         Mode::Transmitting => {
             if (tf * 4.0).fract() < 0.6 {
                 p.text(
-                    model_center + vec2(0.0, cam.scale * 1.0),
+                    model_center + vec2(0.0, cam.scale() * 1.0),
                     Align2::CENTER_CENTER,
                     &texts.transmitting,
                     FontId::monospace(16.0),
@@ -677,7 +642,7 @@ fn draw(p: &Painter, rect: Rect, t: f64, view: &View, texts: &Texts, solo: bool)
     // 右下の計器
     let br = rect.right_bottom() + vec2(-12.0, -10.0);
     let deg = (yaw.to_degrees() % 360.0 + 360.0) % 360.0;
-    p.text(br, Align2::RIGHT_BOTTOM, format!("YAW {deg:05.1}  PITCH {:04.1}", cam.pitch.to_degrees()), FontId::monospace(10.0), TEXT_DIM);
+    p.text(br, Align2::RIGHT_BOTTOM, format!("YAW {deg:05.1}  PITCH {:04.1}", cam.pitch().to_degrees()), FontId::monospace(10.0), TEXT_DIM);
     if !solo && view.selected {
         crate::paint_brackets(&p, rect.shrink(5.0), alpha(color, 0.9), 10.0);
     }
